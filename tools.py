@@ -86,7 +86,7 @@ def explain_fee(ctx: RunContext[SessionDeps], transaction_id: str) -> dict:
                 "amount": abs(tx["amount"]),
                 "fee": tx["fee"],
                 "currency": tx["currency"],
-                "rule": f"{rule['flat']} flat + {rule['percent']}% of the amount",
+                "rule": f"{rule['flat'][tx['currency']]} {tx['currency']} flat + {rule['percent']}% of the amount",
             }
     raise ModelRetry(f"Unknown transaction id {transaction_id}. Use get_recent_transactions first.")
 

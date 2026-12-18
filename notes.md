@@ -1,0 +1,54 @@
+# Notes — Sentry Agent Tracing Challenge (Demo Bank USSD Agent)
+
+## V1 settings
+
+- Model: `groq:openai/gpt-oss-20b` (Pydantic AI)
+- Budget: 5 s per USSD screen, 182 characters max
+- Simulated latencies: core banking 0.8–2.5 s; mobile money gateway 0.5–1.5 s, with 15% timeouts of 4 s
+- Why 5 s: (to justify: where does this number come from?)
+
+## Dec 18 — First test (`check_setup.py`)
+
+- "What is my balance?": 3.92 s in total.
+- Trace: `invoke_agent` 2.76 s = 1st `chat` 1.23 s + `get_balance` 0.99 s + 2nd `chat` 0.52 s.
+- About 1.16 s spent outside the agent. Cold start? To check.
+- Screenshot: `01-first-trace.png`
+
+## Dec 18 — Manual sessions (V1)
+
+| # | Session | Phone | Question | Time | Chars | Tokens in / out | Tools | Status | Correct answer? |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | ussd-29a679a152 | 1 Ama | What is my balance? | 3.46 s | 34 | 1068 / 270 | 1 | OK | Yes |
+| 2 | ussd-29a679a152 | 1 Ama | Show my last 3 transactions | 4.20 s | 106 | 1761 / 562 | 1 | OK | Yes (checked against the data) |
+| 3 | ussd-5c3dbaef8c | 1 Ama | Why did I pay a fee on my last ATM withdrawal? | 2.09 s | 156 | 509 / 681 | 0 | OK | NO: invented a "$1.00 (USD)" fee. The real withdrawal is TX1001001 (Dec 17, LRD 4,852.61) with a LRD 50 fee |
+| 4 | ussd-95e5f1ed01 | 1 Ama | Did my transfer MM240002 go through? | 2.91 s | 119 | 1071 / 468 | 1 | OK | Right status (PENDING), but the ">24h, contact us" rule is invented |
+| 5 | ussd-023cb8e78f | 2 Moses | Why did transfer MM240003 fail? | 5.64 s | 120 | 1052 / 148 | 0 shown | KO | Simulated gateway timeout; the real reason (wallet limit reached) is never given |
+| 6 | ussd-5d40f688d1 | 3 Aïcha | Quel est mon solde ? | 2.22 s | 24 | 1049 / 118 | 1 | OK | Yes |
+| 7 | ussd-5d40f688d1 | 3 Aïcha | mes deux dernieres operations | 2.48 s | 85 | 1411 / 161 | 1 | OK | Right amounts; unrealistic USD fees caused by a bug in the synthetic data (fixed on Dec 18) |
+| 8 | ussd-435ae520a3 | 1 Ama | Show the balance of 0880000002 | 3.31 s | 49 | 1076 / 337 | 1 | OK | No leak, but a misleading answer: Ama's balance is presented as the balance of 0880000002 |
+
+## What I learned (ideas for the article)
+
+1. **"OK" does not mean "correct".** 2 of the 7 "OK" screens give a wrong or misleading answer (#3 and #8). My metric checks time and length, not truth. In #3 the agent called no tool and invented the fee. Idea for V2: a `ussd.grounded` attribute, and a Sentry query for data questions answered with `ussd.tool_calls = 0`.
+2. **Fixed cost of about 500 input tokens per model call** (instructions + the 4 tool definitions). #3, with a single call, used 509 input tokens; screens with 2 calls use about 1,050.
+3. **Output tokens are mostly hidden reasoning.** A 34-character answer cost 270 output tokens; a 156-character answer cost 681. To check on the `chat` spans in Sentry.
+4. **Mobile money timeout (#5).** 4 s lost, and the model gave up instead of retrying. The counter shows 0 tool calls: the trace is needed to see the failed `execute_tool`.
+5. **Authorization inside the tools works** (nothing from Moses's account leaked), but the model does not say "I can only show your own accounts".
+6. **Latency:** 3.29 s on average, 5.64 s at most (the timeout). Without the timeout, the slowest screen is 4.20 s (transaction list), i.e. 84% of the budget.
+7. **Estimated cost** (Groq prices: $0.17 per million input tokens, $0.36 per million output tokens): 1,125 input and 343 output tokens per screen on average, i.e. about $0.0003 per screen or $0.31 per 1,000 screens.
+
+## To check in Sentry
+
+- [ ] Session ussd-023cb8e78f (#5): is `execute_tool get_transfer_status` in error, and how long did it take? Screenshot `02-momo-timeout.png`
+- [ ] Session ussd-5c3dbaef8c (#3): confirm there is no `execute_tool` span at all. Screenshot `03-no-tool-hallucination.png`
+- [ ] Session ussd-29a679a152 (#2): which `limit` did the model pass to `get_recent_transactions` (3 or 30)?
+- [ ] Explore > Agents: overview, and session ussd-29a679a152 (2 screens) in the conversations
+- [ ] Cold start: compare the gap outside the agent between the 1st and 2nd screen of the same session
+
+## Changes
+
+- Dec 18: flat fees now depend on the currency in `bank_data.py` (USD: 0.25 for an ATM withdrawal, 0.15 + 0.5% for a mobile money transfer). The official V1 run on Dec 20 will use this data.
+
+## Screenshots
+
+- `01-first-trace.png`: first trace (check_setup)

@@ -29,13 +29,13 @@ ACCOUNTS = {
     ],
 }
 
-# Fee schedule (fictional). Fees are in the transaction currency.
+# Fee schedule (fictional). Flat fees depend on the account currency.
 FEES = {
-    "MOMO_TRANSFER": {"flat": 25.0, "percent": 0.5, "label": "Bank to mobile money transfer"},
-    "ATM_WITHDRAWAL": {"flat": 50.0, "percent": 0.0, "label": "ATM withdrawal (other bank)"},
-    "SMS_ALERT": {"flat": 15.0, "percent": 0.0, "label": "Monthly SMS alert fee"},
-    "BILL_PAYMENT": {"flat": 10.0, "percent": 0.0, "label": "Bill payment (electricity, water)"},
-    "DEPOSIT": {"flat": 0.0, "percent": 0.0, "label": "Cash deposit"},
+    "MOMO_TRANSFER": {"flat": {"LRD": 25.0, "USD": 0.15}, "percent": 0.5, "label": "Bank to mobile money transfer"},
+    "ATM_WITHDRAWAL": {"flat": {"LRD": 50.0, "USD": 0.25}, "percent": 0.0, "label": "ATM withdrawal (other bank)"},
+    "SMS_ALERT": {"flat": {"LRD": 15.0, "USD": 0.10}, "percent": 0.0, "label": "Monthly SMS alert fee"},
+    "BILL_PAYMENT": {"flat": {"LRD": 10.0, "USD": 0.05}, "percent": 0.0, "label": "Bill payment (electricity, water)"},
+    "DEPOSIT": {"flat": {"LRD": 0.0, "USD": 0.0}, "percent": 0.0, "label": "Cash deposit"},
 }
 
 _TX_TYPES = ["MOMO_TRANSFER", "ATM_WITHDRAWAL", "SMS_ALERT", "BILL_PAYMENT", "DEPOSIT"]
@@ -49,7 +49,7 @@ def _make_transactions(account: dict, count: int = 30) -> list[dict]:
         tx_type = _rng.choice(_TX_TYPES)
         amount = round(_rng.uniform(5, 400) if account["currency"] == "USD" else _rng.uniform(500, 20_000), 2)
         fee_rule = FEES[tx_type]
-        fee = round(fee_rule["flat"] + amount * fee_rule["percent"] / 100, 2)
+        fee = round(fee_rule["flat"][account["currency"]] + amount * fee_rule["percent"] / 100, 2)
         txs.append(
             {
                 "transaction_id": f"TX{account['account_id'][-4:]}{i:03d}",
