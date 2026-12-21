@@ -89,3 +89,15 @@
 
 - Routes in V2: 29 agent, 11 fast path (balance), 2 guardrail (other phone number).
 - Input tokens only fell by 20%: the fixed cost per model call (instructions + tool definitions) remains.
+
+## Bug found with the diagnostic (Dec 21)
+
+- Sentry showed only 6 `gen_ai.chat` spans for 120+ model calls.
+  Stats & Usage: 352 spans received, 0 filtered, 0 rate limited, 0 invalid.
+- `diagnose_sentry.py`: the SDK sent every AI span from scripts that initialise Sentry first,
+  and none from `run_batch.py`.
+- Cause: the Sentry Pydantic AI integration adds its tracing hooks in `Agent.__init__`,
+  after `sentry_sdk.init()`. `run_batch.py` and `ussd_sim.py` created the agent at import
+  time, before Sentry was initialised, so the agent was never traced.
+- Fix: the agent is created on first use (`get_agent()`), after Sentry is initialised.
+- V1 and V2 batch runs redone with `SENTRY_ENVIRONMENT=bench`; earlier runs kept in `runs/` as history.

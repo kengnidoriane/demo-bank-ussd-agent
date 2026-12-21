@@ -43,7 +43,8 @@ def make_evaluator(check: dict):
         if not check:
             return {"ussd.checked": False}
         failed = []
-        t, a, b = _normalize(screen.answer)
+        # Check what the customer actually sees: a truncated answer loses its end.
+        t, a, b = _normalize(screen.shown)
         tools = check.get("tools_any")
         if tools and not set(tools) & set(screen.tools_used):
             failed.append("no_tool")

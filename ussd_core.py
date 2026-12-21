@@ -25,7 +25,7 @@ from pydantic_ai.exceptions import FallbackExceptionGroup, ModelHTTPError, Model
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, UserPromptPart
 
 import tools
-from agent import VERSION, agent
+from agent import VERSION, get_agent
 from sentry_setup import AGENT_VERSION
 from tools import SessionDeps
 
@@ -161,7 +161,7 @@ def handle_screen(
             tools_used = ["get_balance"]
         else:
             try:
-                result = agent.run_sync(user_text, deps=deps, message_history=history or None)
+                result = get_agent().run_sync(user_text, deps=deps, message_history=history or None)
                 answer = result.output
                 usage = result.usage
                 tools_used = [

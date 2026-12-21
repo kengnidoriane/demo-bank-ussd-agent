@@ -7,6 +7,7 @@ V2: changes chosen from what the V1 traces showed (see NOTES.md).
 
 import os
 
+import sentry_sdk
 from pydantic_ai import Agent
 
 from tools import ALL_TOOLS, ALL_TOOLS_V2, SessionDeps
@@ -51,17 +52,17 @@ def _v2_model():
     return FallbackModel(primary, fallback)
 
 
-if VERSION == "v1":
-    agent = Agent(
-        MODEL,
-        name="Demo Bank USSD Agent",
-        deps_type=SessionDeps,
-        instructions=INSTRUCTIONS,
-        tools=ALL_TOOLS,
-        defer_model_check=True,
-    )
-else:
-    agent = Agent(
+def _build_agent() -> Agent:
+    if VERSION == "v1":
+        return Agent(
+            MODEL,
+            name="Demo Bank USSD Agent",
+            deps_type=SessionDeps,
+            instructions=INSTRUCTIONS,
+            tools=ALL_TOOLS,
+            defer_model_check=True,
+        )
+    return Agent(
         _v2_model(),
         name="Demo Bank USSD Agent",
         deps_type=SessionDeps,
@@ -72,3 +73,22 @@ else:
         model_settings={"groq_reasoning_effort": "low", "max_tokens": 1024},
         defer_model_check=True,
     )
+
+
+_agent: Agent | None = None
+
+
+def get_agent() -> Agent:
+    """Create the agent on first use, never at import time.
+
+    The Sentry Pydantic AI integration adds its tracing hooks inside Agent.__init__,
+    once sentry_sdk.init() has run. An agent created before sentry_sdk.init() is
+    never traced: no invoke_agent, chat or execute_tool spans. That is what happened
+    in the first batch runs, where the agent was created when ussd_core was imported.
+    """
+    global _agent
+    if _agent is None:
+        if not sentry_sdk.get_client().is_active():
+            print("!! Sentry is not initialised yet: this agent will not be traced.")
+        _agent = _build_agent()
+    return _agent

@@ -8,7 +8,7 @@ from sentry_sdk.integrations.pydantic_ai import PydanticAIIntegration
 AGENT_VERSION = os.getenv("AGENT_VERSION", "v1")
 
 
-def init_sentry() -> bool:
+def init_sentry(**extra) -> bool:
     dsn = os.getenv("SENTRY_DSN", "").strip()
     if not dsn:
         print("!! SENTRY_DSN is empty in .env: nothing will be sent to Sentry.")
@@ -22,5 +22,6 @@ def init_sentry() -> bool:
         # Prompts and answers are synthetic data, so we can send them.
         data_collection={"gen_ai": {"inputs": True, "outputs": True}},
         integrations=[PydanticAIIntegration()],
+        **extra,
     )
     return bool(dsn)
