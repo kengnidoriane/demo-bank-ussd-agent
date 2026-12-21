@@ -52,3 +52,21 @@
 ## Screenshots
 
 - `01-first-trace.png`: first trace (check_setup)
+
+## Evidence: Groq rate limit (Dec 21)
+
+- Explore > Traces, `span.op:http.client`, grouped by `http.response_status_code`:
+  97 × 200 and 27 × 429. Screenshot `08-groq-429s.png`.
+- The Groq client retries a 429 silently (2 retries by default), so the agent never saw an error:
+  slow screens show 3 POST spans for 2 model calls.
+
+## V2 changes (each one answers a V1 finding)
+
+- No silent retries (`max_retries=0`); on HTTP 429, immediate failover to `gpt-oss-120b`.
+- Reasoning effort `low`, `max_tokens` 1024.
+- Router: plain balance questions answered by `get_balance` directly (no model).
+- Guardrail in code: a question about another phone number is refused (no model).
+- `explain_fee` accepts a transaction type; the agent must never ask for a transaction id.
+- `get_recent_transactions` capped at 5 compact rows; "Reply MORE for older ones".
+- History trimmed to the last 2 question/answer pairs.
+- One Sentry trace per USSD screen.

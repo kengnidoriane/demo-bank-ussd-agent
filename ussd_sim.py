@@ -68,7 +68,7 @@ def main() -> None:
             print(
                 f"  [{screen.elapsed_s:.2f} s / budget {LATENCY_BUDGET_S:.0f} s | {screen.chars} chars"
                 f"{' TRUNCATED' if screen.truncated else ''} | tokens {screen.input_tokens} in"
-                f" / {screen.output_tokens} out | {screen.tool_calls} tool calls | {status}"
+                f" / {screen.output_tokens} out | {screen.tool_calls} tool calls | {screen.route} | {status}"
                 f"{' | error ' + screen.error if screen.error else ''}]"
             )
 

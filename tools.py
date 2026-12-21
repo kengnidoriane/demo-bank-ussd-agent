@@ -92,3 +92,74 @@ def explain_fee(ctx: RunContext[SessionDeps], transaction_id: str) -> dict:
 
 
 ALL_TOOLS = [get_balance, get_recent_transactions, get_transfer_status, explain_fee]
+
+
+# ---------------------------------------------------------------------------
+# V2 tools (same names in Sentry, chosen from what the V1 traces showed)
+# ---------------------------------------------------------------------------
+
+from typing import Literal  # noqa: E402
+
+from pydantic_ai import Tool  # noqa: E402
+
+TxType = Literal["MOMO_TRANSFER", "ATM_WITHDRAWAL", "SMS_ALERT", "BILL_PAYMENT", "DEPOSIT"]
+MAX_TRANSACTIONS_V2 = 5
+
+
+def _compact(tx: dict) -> dict:
+    """Only what a USSD answer needs (V1 returned every field of 30 transactions)."""
+    return {"id": tx["transaction_id"], "date": tx["date"][:10], "type": tx["type"],
+            "amount": tx["amount"], "fee": tx["fee"], "currency": tx["currency"]}
+
+
+def get_recent_transactions_v2(
+    ctx: RunContext[SessionDeps], limit: int = 3, tx_type: TxType | None = None
+) -> list[dict]:
+    """Return the customer's most recent transactions, newest first (5 maximum).
+
+    Args:
+        limit: how many transactions to return, from 1 to 5.
+        tx_type: only return transactions of this type, if given.
+    """
+    _wait(1.0, 2.5)  # core banking
+    txs = TRANSACTIONS.get(ctx.deps.msisdn, [])
+    if tx_type:
+        txs = [tx for tx in txs if tx["type"] == tx_type]
+    return [_compact(tx) for tx in txs[: max(1, min(limit, MAX_TRANSACTIONS_V2))]]
+
+
+def explain_fee_v2(
+    ctx: RunContext[SessionDeps], transaction_id: str | None = None, tx_type: TxType | None = None
+) -> dict:
+    """Explain how the fee of one transaction was calculated.
+
+    Give the transaction id if the customer gave one. Otherwise give only tx_type:
+    the latest transaction of that type is used. Never ask the customer for an id.
+
+    Args:
+        transaction_id: id of the transaction, for example TX1001004.
+        tx_type: type of transaction, used when there is no id.
+    """
+    _wait(0.8, 2.0)  # core banking
+    txs = TRANSACTIONS.get(ctx.deps.msisdn, [])
+    if transaction_id:
+        txs = [tx for tx in txs if tx["transaction_id"] == transaction_id.strip().upper()]
+    elif tx_type:
+        txs = [tx for tx in txs if tx["type"] == tx_type]
+    if not txs:
+        return {"status": "NOT_FOUND"}
+    tx = txs[0]
+    rule = FEES[tx["type"]]
+    return {
+        **_compact(tx),
+        "label": rule["label"],
+        "rule": f"{rule['flat'][tx['currency']]} {tx['currency']} flat + {rule['percent']}% of the amount",
+    }
+
+
+ALL_TOOLS_V2 = [
+    Tool(get_balance),
+    Tool(get_recent_transactions_v2, name="get_recent_transactions"),
+    Tool(get_transfer_status),
+    Tool(explain_fee_v2, name="explain_fee"),
+]

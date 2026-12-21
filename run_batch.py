@@ -107,6 +107,7 @@ def summarize(rows: list[dict]) -> str:
         f"- Over the time budget: {pct(sum(r['elapsed_s'] > LATENCY_BUDGET_S for r in rows), n)}",
         f"- Truncated (> 182 chars): {pct(sum(r['truncated'] for r in rows), n)}",
         f"- Errors: {dict(errors) or 'none'}",
+        f"- Routes: {dict(Counter(r['route'] for r in rows))}",
         f"- Tokens per screen: {avg_in:.0f} in / {avg_out:.0f} out on average",
         f"- Model calls per screen: {statistics.mean(r['model_requests'] for r in rows):.2f}; "
         f"tool calls per screen: {statistics.mean(r['tool_calls'] for r in rows):.2f}",
@@ -142,7 +143,7 @@ def main() -> None:
                     checks = screen.checks
                     verdict = "n/a" if not checks.get("ussd.checked") else ("correct" if checks["ussd.correct"] else "WRONG")
                     print(f"[{done}/{total}] {deps.session_id} {screen.elapsed_s:5.2f} s "
-                          f"{'OK' if screen.within_budget else 'KO'} {verdict:<7} | {text}")
+                          f"{'OK' if screen.within_budget else 'KO'} {verdict:<7} {screen.route:<22} | {text}")
                     rows.append({
                         "round": rnd,
                         "session_id": deps.session_id,
@@ -163,6 +164,7 @@ def main() -> None:
                         "checked": bool(checks.get("ussd.checked")),
                         "correct": bool(checks.get("ussd.correct", False)),
                         "check_failed": checks.get("ussd.check_failed", ""),
+                        "route": screen.route,
                     })
                     time.sleep(PAUSE_S)
 

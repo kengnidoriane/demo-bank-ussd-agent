@@ -38,9 +38,9 @@ print("2/3 Test message sent to Sentry (Issues).")
 from ussd_core import handle_screen, ussd_session  # noqa: E402
 
 with ussd_session("0770000001") as deps:
-    screen = handle_screen("What is my balance?", deps)
+    screen = handle_screen("What was my last deposit?", deps)
 print(f"3/3 Agent answered in {screen.elapsed_s:.2f} s ({screen.chars} chars, error={screen.error}):")
 print("   ", screen.answer)
 
 sentry_sdk.flush(timeout=10)
-print("\nAll good if 3/3 shows a real balance. Open Sentry > Dashboards > AI Agents.")
+print("\nAll good if 3/3 shows a real deposit (amount and date). Open Sentry > Explore > Agents.")
