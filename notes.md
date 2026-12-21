@@ -70,3 +70,22 @@
 - `get_recent_transactions` capped at 5 compact rows; "Reply MORE for older ones".
 - History trimmed to the last 2 question/answer pairs.
 - One Sentry trace per USSD screen.
+
+## V2 batch run (Dec 21, 16:17) — same 34 sessions, same 6 s pause
+
+| Metric | V1 | V2 |
+| --- | --- | --- |
+| Within budget (5 s, 182 chars) | 38% | 90% |
+| Correct answers (checked) | 87% | 100% |
+| Within budget but wrong | 3 | 0 |
+| Data questions with no tool call | 4 | 0 |
+| Latency p50 / p95 / max | 8.84 / 12.55 / 17.00 s | 2.15 / 3.98 / 10.27 s |
+| Over the time budget | 26 | 2 |
+| Truncated (> 182 chars) | 0 | 2 (new regression) |
+| Errors | 2 | 0 |
+| Model calls per screen | 1.76 | 1.24 |
+| Tokens per screen (in / out) | 1,125 / 303 | 900 / 74 |
+| Cost per 1,000 screens | $0.30 | $0.18 |
+
+- Routes in V2: 29 agent, 11 fast path (balance), 2 guardrail (other phone number).
+- Input tokens only fell by 20%: the fixed cost per model call (instructions + tool definitions) remains.
