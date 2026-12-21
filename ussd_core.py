@@ -1,7 +1,7 @@
 """The USSD layer: one session = one Sentry conversation, one screen = one trace.
 
-handle_screen() is used by the interactive simulator (ussd_sim.py) and will be
-reused by the batch runner (run of 50-80 scripted sessions, on 20 December).
+handle_screen() is used by the interactive simulator (ussd_sim.py) and by the
+batch runner (run_batch.py).
 """
 
 import os
@@ -9,9 +9,12 @@ import time
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from typing import Callable
 
 import sentry_sdk
 import sentry_sdk.ai
+from pydantic_ai.exceptions import ModelHTTPError, ModelRateLimitError
+from pydantic_ai.messages import ModelResponse, ToolCallPart
 
 from agent import agent
 from sentry_setup import AGENT_VERSION
@@ -20,6 +23,14 @@ from tools import SessionDeps
 USSD_MAX_CHARS = 182
 LATENCY_BUDGET_S = float(os.getenv("LATENCY_BUDGET_S", "5"))
 FALLBACK_TEXT = "Sorry, the service is unavailable. Please try again later."
+
+
+class RateLimited(Exception):
+    """The model provider refused the call (HTTP 429). Not an agent failure: wait and retry."""
+
+    def __init__(self, retry_after: float | None = None):
+        super().__init__("Model provider rate limit reached")
+        self.retry_after = retry_after
 
 
 @dataclass
@@ -34,8 +45,10 @@ class ScreenResult:
     input_tokens: int = 0
     output_tokens: int = 0
     requests: int = 0
-    tool_calls: int = 0
+    tool_calls: int = 0  # tool calls the model attempted, failed ones included
+    tools_used: list[str] = field(default_factory=list)
     history: list = field(default_factory=list)
+    checks: dict = field(default_factory=dict)  # filled by the batch runner
 
 
 @contextmanager
@@ -49,8 +62,23 @@ def ussd_session(msisdn: str):
         yield SessionDeps(msisdn=msisdn, session_id=session_id)
 
 
-def handle_screen(user_text: str, deps: SessionDeps, history: list | None = None) -> ScreenResult:
-    """One USSD screen: the customer's text in, one answer of 182 characters max out."""
+def _is_rate_limit(exc: Exception) -> bool:
+    if isinstance(exc, ModelRateLimitError):
+        return True
+    return isinstance(exc, ModelHTTPError) and exc.status_code == 429
+
+
+def handle_screen(
+    user_text: str,
+    deps: SessionDeps,
+    history: list | None = None,
+    evaluate: Callable[[ScreenResult], dict] | None = None,
+) -> ScreenResult:
+    """One USSD screen: the customer's text in, one answer of 182 characters max out.
+
+    `evaluate` (optional) checks the answer against the expected facts and returns
+    attributes such as {"ussd.correct": False, "ussd.check_failed": "..."}.
+    """
     with sentry_sdk.start_span(
         name="USSD screen",
         attributes={
@@ -64,12 +92,23 @@ def handle_screen(user_text: str, deps: SessionDeps, history: list | None = None
         start = time.perf_counter()
         error = None
         usage = None
+        tools_used: list[str] = []
         try:
             result = agent.run_sync(user_text, deps=deps, message_history=history or None)
             answer = result.output
             usage = result.usage
+            tools_used = [
+                part.tool_name
+                for message in result.new_messages()
+                if isinstance(message, ModelResponse)
+                for part in message.parts
+                if isinstance(part, ToolCallPart)
+            ]
             history = result.all_messages()
         except Exception as exc:  # the customer must always get a screen
+            if _is_rate_limit(exc):
+                span.set_attribute("ussd.error", "rate_limited")
+                raise RateLimited(getattr(exc, "retry_after", None)) from exc
             sentry_sdk.capture_exception(exc)
             answer = FALLBACK_TEXT
             error = type(exc).__name__
@@ -91,7 +130,8 @@ def handle_screen(user_text: str, deps: SessionDeps, history: list | None = None
             input_tokens=usage.input_tokens if usage else 0,
             output_tokens=usage.output_tokens if usage else 0,
             requests=usage.requests if usage else 0,
-            tool_calls=usage.tool_calls if usage else 0,
+            tool_calls=len(tools_used),
+            tools_used=tools_used,
             history=history or [],
         )
         # Our own USSD metrics, searchable in Sentry (Explore > Traces).
@@ -106,6 +146,10 @@ def handle_screen(user_text: str, deps: SessionDeps, history: list | None = None
                 "ussd.output_tokens": screen.output_tokens,
                 "ussd.model_requests": screen.requests,
                 "ussd.tool_calls": screen.tool_calls,
+                "ussd.tools_used": ",".join(tools_used) or "none",
             }
         )
+        if evaluate is not None:
+            screen.checks = evaluate(screen)
+            span.set_attributes(screen.checks)
         return screen

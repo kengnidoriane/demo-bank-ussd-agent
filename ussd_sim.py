@@ -20,7 +20,7 @@ import sentry_sdk  # noqa: E402
 
 from bank_data import CUSTOMERS  # noqa: E402
 from sentry_setup import init_sentry  # noqa: E402
-from ussd_core import LATENCY_BUDGET_S, ussd_session, handle_screen  # noqa: E402
+from ussd_core import LATENCY_BUDGET_S, RateLimited, ussd_session, handle_screen  # noqa: E402
 
 WIDTH = 30
 
@@ -57,7 +57,11 @@ def main() -> None:
             text = input("> ").strip()
             if text in ("", "0"):
                 break
-            screen = handle_screen(text, deps, history)
+            try:
+                screen = handle_screen(text, deps, history)
+            except RateLimited:
+                print("  [Groq rate limit reached: wait one minute, then ask again]")
+                continue
             history = screen.history
             show_screen(screen.shown + "\n0 = exit")
             status = "OK" if screen.within_budget else "KO"

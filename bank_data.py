@@ -50,6 +50,8 @@ def _make_transactions(account: dict, count: int = 30) -> list[dict]:
         amount = round(_rng.uniform(5, 400) if account["currency"] == "USD" else _rng.uniform(500, 20_000), 2)
         fee_rule = FEES[tx_type]
         fee = round(fee_rule["flat"][account["currency"]] + amount * fee_rule["percent"] / 100, 2)
+        if tx_type == "SMS_ALERT":  # the charge itself is the monthly SMS fee
+            amount, fee = fee_rule["flat"][account["currency"]], 0.0
         txs.append(
             {
                 "transaction_id": f"TX{account['account_id'][-4:]}{i:03d}",
@@ -65,8 +67,13 @@ def _make_transactions(account: dict, count: int = 30) -> list[dict]:
     return txs
 
 
+# All accounts of a customer together, newest first.
 TRANSACTIONS = {
-    phone: [tx for acc in accounts for tx in _make_transactions(acc)]
+    phone: sorted(
+        (tx for acc in accounts for tx in _make_transactions(acc)),
+        key=lambda tx: tx["date"],
+        reverse=True,
+    )
     for phone, accounts in ACCOUNTS.items()
 }
 
