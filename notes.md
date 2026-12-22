@@ -101,3 +101,28 @@
   time, before Sentry was initialised, so the agent was never traced.
 - Fix: the agent is created on first use (`get_agent()`), after Sentry is initialised.
 - V1 and V2 batch runs redone with `SENTRY_ENVIRONMENT=bench`; earlier runs kept in `runs/` as history.
+
+## Final runs (Dec 22) — complete traces, environment "bench"
+
+- V1: runs/v1-20261222-1647.csv — V2: runs/v2-20261222-1721.csv (same 34 sessions, 6 s pause)
+
+| Metric | V1 | V2 |
+| --- | --- | --- |
+| Within budget (5 s, 182 chars) | 33% | 95% |
+| Correct answers (checked) | 89% | 100% |
+| Within budget but wrong | 1 | 0 |
+| Data questions with no tool call | 2 | 0 |
+| Latency p50 / p95 / max | 8.98 / 10.47 / 13.54 s | 2.03 / 3.24 / 3.40 s |
+| Over the time budget | 28 | 0 |
+| Truncated (> 182 chars) | 0 | 2 |
+| Errors | 1 | 0 |
+| Model calls per screen | 1.81 | 1.24 |
+| Tokens per screen (in / out) | 1,254 / 322 | 904 / 68 |
+
+- Agent route only (29 screens): within budget 41% → 93%, correct 88% → 100%, p50 8.50 → 2.53 s.
+- Sentry (gen_ai.chat by model, estimated): in V2, about 2/3 of model calls were served by
+  the fallback `gpt-oss-120b` (32 vs 16 on `gpt-oss-20b`). V2 is fast partly because it uses
+  a second model quota instead of waiting.
+- Cost caveat: the batch summary prices every token at gpt-oss-20b rates. `gpt-oss-120b`
+  costs about twice as much, so V2 real cost is closer to $0.29 per 1,000 screens than $0.18.
+  To confirm with tokens per model (Agents > Models).
